@@ -16,6 +16,19 @@ import {
   popisekDne, jePracovni,
 } from './datum.js';
 
+// Výška aplikace = skutečně viditelná oblast. Na některých telefonech s Androidem (zvlášť
+// nainstalovaná aplikace a systémová tlačítka dole) je 100dvh vyšší než viditelná plocha, takže
+// se dolní okna a lišta schovala pod systémová tlačítka. Bere se nejmenší ze známých výšek.
+function nastavVysku() {
+  const v = window.visualViewport;
+  const vyska = Math.min(window.innerHeight, v ? v.height : Infinity, document.documentElement.clientHeight || Infinity);
+  if (Number.isFinite(vyska) && vyska > 200) document.documentElement.style.setProperty('--vyska', `${Math.round(vyska)}px`);
+}
+nastavVysku();
+window.addEventListener('resize', nastavVysku);
+window.addEventListener('orientationchange', nastavVysku);
+window.visualViewport?.addEventListener('resize', nastavVysku);
+
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -238,6 +251,10 @@ $('a-zpet').addEventListener('click', () => {
 $('a-dnes').addEventListener('click', () => { stav.zacatek = null; nastavDny(); });
 
 // ---------------- Stav políčka ----------------
+// Je rezervace „moje“? Administrátor může zapsat rezervaci na jméno bez účtu (uid zůstává jeho),
+// taková se mu nemá zobrazovat jako „Já“: za moji se bere, jen když jméno odpovídá jeho profilu.
+const jeMoje = (r) => r.uid === stav.user.uid && (!stav.admin || r.jmeno === stav.profil.jmeno);
+
 // Vrací pro půlku: { tr: třída stavu, text, rez (data půlky nebo null), moje }
 function stavPulky(rezMapa, odblok, den, misto, pul) {
   const r = rezMapa.get(idRezervace(den, misto, pul));
@@ -250,7 +267,7 @@ function stavPulky(rezMapa, odblok, den, misto, pul) {
     }
     return { tr: 'f', text: 'Volné', rez: null, moje: false };
   }
-  const moje = r.uid === stav.user.uid;
+  const moje = jeMoje(r);
   if (r.typ === 'zakaznik') {
     return { tr: r.stav === 'potvrzeno' ? 'zo' : 'zw', text: r.zakaznik, rez: r, moje };
   }
@@ -345,7 +362,7 @@ function kresliListu() {
   }
   const kde = `${v.misto} · ${popisekDne(v.den, stav.dnes).toLowerCase()}`;
   if (v.rez) {
-    const r = v.rez, moje = r.uid === stav.user.uid;
+    const r = v.rez, moje = jeMoje(r);
     const kdo = r.typ === 'zakaznik' ? r.zakaznik : (moje ? 'já' : r.jmeno);
     let h = '';
     if (stav.admin && r.stav === 'ceka') h += `<button type="button" class="b-ok" id="b-potvrdit"${off}>✔ Potvrdit<small>${esc(kdo)}</small></button>`;
@@ -422,7 +439,7 @@ function otevriDetaily(rez) {
     .map((u) => `<option value="${esc(u.uid)}">${esc(u.jmeno)}${u.uid === stav.user.uid ? ' (já)' : ''}</option>`).join('')
     + '<option value="__jine">Jiné jméno (bez účtu)…</option>';
   if (stav.uzivatele.some((u) => u.uid === stav.user.uid)) $('d-uzivatel').value = stav.user.uid;
-  $('d-kdo').querySelector('[data-v="zamestnanec"]').textContent = stav.admin || (rez && rez.uid !== stav.user.uid) ? 'Zaměstnanec' : 'Pro mě';
+  $('d-kdo').querySelector('[data-v="zamestnanec"]').textContent = stav.admin || (rez && !jeMoje(rez)) ? 'Zaměstnanec' : 'Pro mě';
   $('d-posledni').innerHTML = posledniZakaznici().map((z) => `<button type="button">${esc(z)}</button>`).join('');
   $('d-pozn').textContent = rez ? 'Stav rezervace (čeká / potvrzeno) se úpravou nemění.' + (rez.popis ? ` Popis žádosti: ${rez.popis}` : '')
     : (stav.admin ? 'Zápis administrátora se rovnou uloží jako potvrzený.'

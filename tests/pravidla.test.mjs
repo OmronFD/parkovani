@@ -522,3 +522,32 @@ describe('Mimořádné rezervace (mimo běžné okno, max 3, popis, schvaluje ad
     await assertSucceeds(mimo(U1(), den, 255, ['odpoledne'], { slot: 1, znackaSlotu: false, znackaDne: false }));
   });
 });
+
+describe('Administrátor zapisuje za jiného uživatele a stání manažerů', () => {
+  test('administrátor zapíše rezervaci na jiného uživatele (včetně značky) a uživatel ji může zrušit', async () => {
+    const adm = kontext('admin1');
+    const b = writeBatch(adm);
+    b.set(doc(adm, `jedno/${DEN}_u1`), { den: DEN, uid: 'u1', misto: 256 });
+    for (const p of ['dopoledne', 'odpoledne']) b.set(doc(adm, id(DEN, 256, p)), pul(DEN, 256, p, { cast: 'cely_den', uid: 'u1', jmeno: 'Uživatel Jedna', stav: 'potvrzeno' }));
+    await assertSucceeds(b.commit());
+    // uživatel si na ten den nevezme druhé místo (značka platí i pro rezervaci od administrátora)
+    await assertFails(jednaPul(kontext('u1'), DEN, 257, 'dopoledne'));
+    // ale svou rezervaci zruší (i se značkou)
+    const dbu = kontext('u1');
+    const c = writeBatch(dbu);
+    for (const p of ['dopoledne', 'odpoledne']) c.delete(doc(dbu, id(DEN, 256, p)));
+    c.delete(doc(dbu, `jedno/${DEN}_u1`));
+    await assertSucceeds(c.commit());
+  });
+
+  test('značku pro jiného zakládá jen administrátor', async () => {
+    await assertFails(setDoc(doc(kontext('u2'), `jedno/${DEN}_u1`), { den: DEN, uid: 'u1', misto: 256 }));
+    await assertSucceeds(setDoc(doc(kontext('admin1'), `jedno/${DEN}_u1`), { den: DEN, uid: 'u1', misto: 256 }));
+  });
+
+  test('administrátor zapíše stání 258 a 259 bez uvolnění, uživatel ne', async () => {
+    const adm = kontext('admin1');
+    await assertSucceeds(celyDen(adm, DEN, 258, { uid: 'admin1', jmeno: 'Admin Test', stav: 'potvrzeno' }));
+    await assertFails(celyDen(kontext('u1'), DEN, 259));
+  });
+});

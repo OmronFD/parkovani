@@ -63,7 +63,7 @@
     <div class="legend" aria-hidden="true">
       <span><i class="sw f"></i>Volné</span><span><i class="sw s"></i>Vybráno</span><span><i class="sw m"></i>Moje</span>
       <span><i class="sw w"></i>Čeká</span><span><i class="sw o"></i>Potvrzené</span><span><i class="sw zo"></i>Zákazník</span>
-      <span><i class="sw r"></i>Vyhrazené</span>
+      <span><i class="sw r"></i>Vyhrazené</span><span id="leg-v" hidden><i class="sw v"></i>Stání manažerů</span>
     </div>
   </section>
 
@@ -101,8 +101,9 @@
       <h2 id="d-nadpis">Detaily rezervace</h2>
       <p id="d-kde"></p>
       <div id="d-jmeno-box" hidden>
-        <div class="lbl">Jméno zaměstnance</div>
-        <input id="d-jmeno" autocomplete="off" maxlength="60">
+        <div class="lbl" id="d-jmeno-lbl">Jméno zaměstnance</div>
+        <select id="d-uzivatel" aria-label="Zaměstnanec"></select>
+        <input id="d-jmeno" autocomplete="off" maxlength="60" placeholder="Jméno zaměstnance">
       </div>
       <div class="lbl">Pro koho</div>
       <div class="seg" id="d-kdo">

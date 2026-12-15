@@ -4,7 +4,7 @@ import {
   auth, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail,
 } from './firebase.js';
 import {
-  nactiProfil, sleduj, nactiNastaveni, vytvor, uprav, smaz, potvrd, odblokuj, zablokuj,
+  nactiProfil, sleduj, nactiNastaveni, nactiUzivatele, vytvor, uprav, smaz, potvrd, odblokuj, zablokuj,
   seskup, ObsazenoError, DenError, ZvlastniError, idRezervace, sledujZvlastni,
   DOHLED_DNI, MAX_ZVLASTNICH, jeMimoOkno,
 } from './data.js';
@@ -28,6 +28,7 @@ const stav = {
   rez: new Map(), odblok: new Set(), // data pro hlavní obrazovku
   tydenStart: null, tydenRez: new Map(), tydenOdblok: new Set(),
   cekajici: [],
+  uzivatele: [],           // všichni uživatelé (jen administrátor): pro zápis rezervace za jiného
   zvlastni: [],            // přihrádky mimořádných rezervací přihlášeného uživatele
   nastaveni: {},
   vyber: null,             // { den, misto, cast } nebo { den, misto, rez } pro existující rezervaci
@@ -156,13 +157,17 @@ onAuthStateChanged(auth, async (user) => {
   $('uzivatel').textContent = (profil.jmeno || user.email) + (stav.admin ? ' · admin' : '') + ' ▾';
   $('uzivatel').hidden = false;
   $('nav-sprava').hidden = !stav.admin;
+  $('leg-v').hidden = !stav.admin;
   $('adminnav').hidden = false;
   stav.nastaveni = await nactiNastaveni();
   stav.zacatek = null;
   stav.tydenStart = pondeli(stav.dnes);
   prepniPohled('dny');
-  if (stav.admin) sledujCekajici();
-  else {
+  if (stav.admin) {
+    sledujCekajici();
+    // seznam uživatelů pro zápis za jiného; při výpadku sítě se zápis za jiného jen nenabídne
+    nactiUzivatele().then((u) => { stav.uzivatele = u; }).catch(() => {});
+  } else {
     // přihrádky mimořádných rezervací: počet využitých z MAX_ZVLASTNICH
     stav.zvlastni = [];
     stav.odhlasit.push(sledujZvlastni(user.uid, (m) => { stav.zvlastni = m; ukazInfo(); if (stav.vyber) kresliListu(); }, () => {}));
@@ -239,6 +244,8 @@ function stavPulky(rezMapa, odblok, den, misto, pul) {
   if (!r) {
     if (VYHRAZENA.includes(misto) && !odblok.has(`${den}_${misto}`)) {
       const popisek = stav.nastaveni?.vyhrazena?.[String(misto)] || 'Vyhrazeno';
+      // Administrátor stání manažerů zapisuje vždy (bez uvolnění), jen je lehce barevně odlišené.
+      if (stav.admin) return { tr: 'f', text: `Volné · ${popisek}`, rez: null, moje: false, vyhr: true };
       return { tr: 'r', text: popisek, rez: null, moje: false, blok: true };
     }
     return { tr: 'f', text: 'Volné', rez: null, moje: false };
@@ -258,7 +265,7 @@ function htmlPulky(p, cela, vybrana) {
   if (vybrana) { tr = 's'; text = 'Vybráno'; }
   const z = tr === 'zw' || tr === 'zo' ? '<b class="zb">Z</b>' : '';
   const hvezda = p.moje && (tr === 'zw' || tr === 'zo') ? '★' : '';
-  return `<div class="h ${tr}${cela ? ' full' : ''}" title="${esc(text)}"><i>${IKONA[tr]}</i>${z}${hvezda}<span>${esc(text)}</span></div>`;
+  return `<div class="h ${tr}${p.vyhr && tr === 'f' ? ' v' : ''}${cela ? ' full' : ''}" title="${esc(text)}"><i>${IKONA[tr]}</i>${z}${hvezda}<span>${esc(text)}</span></div>`;
 }
 
 // ---------------- Hlavní mřížka ----------------
@@ -297,15 +304,9 @@ async function klik(den, misto) {
   const v = stav.vyber;
   if (v && v.den === den && v.misto === misto) { stav.vyber = null; kresliDny(); kresliListu(); return; }
 
-  // Stání manažera: uvolnit smí jen administrátor
-  if (a.blok) {
-    if (!stav.admin) { zprava(`Stání ${misto} je vyhrazené. Uvolnit ho může administrátor.`); return; }
-    if (await dotaz('Uvolnit stání manažera?',
-      `Stání <b>${misto}</b> (${esc(a.text)}) na ${zkratkaDne(den)} ${kratkeDatum(den)} půjde rezervovat jako běžné místo.`, 'Uvolnit')) {
-      await proved(() => odblokuj(den, misto, stav.profil.jmeno), 'Stání je uvolněné.');
-    }
-    return;
-  }
+  // Stání manažera: běžný uživatel ho nezabere, dokud ho administrátor neuvolní
+  // (administrátor ho zapisuje vždy; uvolnění pro zaměstnance je v Detailech).
+  if (a.blok) { zprava(`Stání ${misto} je vyhrazené. Uvolnit ho může administrátor.`); return; }
   // Vlastní rezervace (nebo u administrátora jakákoli) → Zrušit / Upravit
   const moje = [a, b].find((p) => p.moje);
   const cizi = [a, b].find((p) => p.rez && !p.moje);
@@ -415,16 +416,22 @@ function otevriDetaily(rez) {
   $('d-kde').innerHTML = `<b>${v.misto}</b> · ${dockMista(v.misto).nazev} · <b>${zkratkaDne(v.den)} ${kratkeDatum(v.den)}</b>`;
   $('d-zakaznik').value = rez?.typ === 'zakaznik' ? rez.zakaznik : '';
   $('d-zakaznik').classList.remove('spatne');
-  // administrátor může upravit i jméno zaměstnance
-  $('d-jmeno-box').hidden = !stav.admin;
+  // Administrátor: u nové rezervace vybere uživatele (nebo napíše jiné jméno), u úpravy jen opraví jméno.
   $('d-jmeno').value = rez ? rez.jmeno : stav.profil.jmeno;
-  $('d-kdo').querySelector('[data-v="zamestnanec"]').textContent = rez && rez.uid !== stav.user.uid ? 'Zaměstnanec' : 'Pro mě';
+  $('d-uzivatel').innerHTML = stav.uzivatele
+    .map((u) => `<option value="${esc(u.uid)}">${esc(u.jmeno)}${u.uid === stav.user.uid ? ' (já)' : ''}</option>`).join('')
+    + '<option value="__jine">Jiné jméno (bez účtu)…</option>';
+  if (stav.uzivatele.some((u) => u.uid === stav.user.uid)) $('d-uzivatel').value = stav.user.uid;
+  $('d-kdo').querySelector('[data-v="zamestnanec"]').textContent = stav.admin || (rez && rez.uid !== stav.user.uid) ? 'Zaměstnanec' : 'Pro mě';
   $('d-posledni').innerHTML = posledniZakaznici().map((z) => `<button type="button">${esc(z)}</button>`).join('');
   $('d-pozn').textContent = rez ? 'Stav rezervace (čeká / potvrzeno) se úpravou nemění.' + (rez.popis ? ` Popis žádosti: ${rez.popis}` : '')
     : (stav.admin ? 'Zápis administrátora se rovnou uloží jako potvrzený.'
       : det.mimo ? `Mimo běžné dny rezervaci schvaluje administrátor. Využito ${otevrenychZvlastnich()} z ${MAX_ZVLASTNICH} mimořádných.`
       : 'Rezervace počká na potvrzení administrátorem.');
+  // Stání manažerů: administrátor je zapisuje vždy; tady je uvolní / znovu zablokuje pro zaměstnance.
+  det.uvolneno = stav.odblok.has(`${v.den}_${v.misto}`);
   $('d-zablokovat').hidden = !(stav.admin && !rez && VYHRAZENA.includes(v.misto));
+  $('d-zablokovat').textContent = det.uvolneno ? '🔒 Znovu zablokovat stání pro zaměstnance' : '🔓 Uvolnit stání pro všechny zaměstnance (tento den)';
   nastavTyp(det.typ); nastavCast(det.cast);
   $('m-det').classList.add('on');
 }
@@ -441,7 +448,20 @@ function nastavTyp(t) {
   det.typ = t;
   $('d-kdo').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === t));
   $('d-zak-box').hidden = t !== 'zakaznik';
+  ukazJmeno();
 }
+
+// Administrátor: u nové rezervace „pro zaměstnance“ výběr uživatele (nebo jiné jméno),
+// u úpravy pole se jménem. U zákazníka se zapisuje na účet administrátora.
+function ukazJmeno() {
+  const nova = !det.rez;
+  const sel = $('d-uzivatel');
+  $('d-jmeno-box').hidden = !stav.admin || (nova && det.typ === 'zakaznik');
+  sel.hidden = !nova || !stav.uzivatele.length;
+  $('d-jmeno').hidden = !sel.hidden && sel.value !== '__jine';
+  $('d-jmeno-lbl').textContent = nova ? 'Zapsat na zaměstnance' : 'Jméno zaměstnance';
+}
+$('d-uzivatel').addEventListener('change', ukazJmeno);
 function nastavCast(c) {
   const [va, vb] = volnePulky();
   const lze = { cely_den: va && vb, dopoledne: va, odpoledne: vb };
@@ -459,13 +479,23 @@ $('d-posledni').addEventListener('click', (e) => { if (e.target.tagName === 'BUT
 $('d-zpet').addEventListener('click', () => $('m-det').classList.remove('on'));
 $('d-zablokovat').addEventListener('click', async () => {
   $('m-det').classList.remove('on');
-  if (await proved(() => zablokuj(det.den, det.misto), 'Stání je znovu vyhrazené.')) { stav.vyber = null; kresliDny(); kresliListu(); }
+  const ok = det.uvolneno
+    ? await proved(() => zablokuj(det.den, det.misto), 'Stání je znovu vyhrazené.')
+    : await proved(() => odblokuj(det.den, det.misto, stav.profil.jmeno), 'Stání je uvolněné pro zaměstnance.');
+  if (ok) { stav.vyber = null; kresliDny(); kresliListu(); }
 });
 
 $('d-ok').addEventListener('click', async () => {
   const zakaznik = $('d-zakaznik').value.trim();
   if (det.typ === 'zakaznik' && !zakaznik) { $('d-zakaznik').classList.add('spatne'); $('d-zakaznik').focus(); return; }
   const jmeno = stav.admin ? ($('d-jmeno').value.trim() || stav.profil.jmeno) : undefined;
+  // Na koho se rezervace zapíše: administrátor může zvolit kteréhokoli uživatele.
+  let kdo = { uid: stav.user.uid, jmeno: stav.profil.jmeno };
+  if (stav.admin && !det.rez && det.typ === 'zamestnanec') {
+    const sel = $('d-uzivatel');
+    const u = !sel.hidden && sel.value !== '__jine' ? stav.uzivatele.find((x) => x.uid === sel.value) : null;
+    kdo = u ? { uid: u.uid, jmeno: u.jmeno } : { uid: stav.user.uid, jmeno }; 
+  }
   const popis = $('d-popis').value.trim();
   if (det.mimo && !popis) { $('d-popis').classList.add('spatne'); $('d-popis').focus(); return; }
   if (det.typ === 'zamestnanec' && mamDenJinde(det.den, det.misto)) { zprava(DEN_ZABRAN); return; }
@@ -474,7 +504,7 @@ $('d-ok').addEventListener('click', async () => {
     ok = await proved(() => uprav(det.rez, { cast: det.cast, typ: det.typ, zakaznik, jmeno }, stav.admin), 'Rezervace je upravená.');
   } else {
     ok = await proved(() => vytvor({ den: det.den, misto: det.misto, cast: det.cast, typ: det.typ, zakaznik, popis: det.mimo ? popis : '' },
-      { uid: stav.user.uid, jmeno: jmeno || stav.profil.jmeno }, stav.admin),
+      kdo, stav.admin),
     stav.admin ? 'Rezervace je uložená a potvrzená.'
       : det.mimo ? 'Žádost odeslána, čeká na schválení administrátorem.' : 'Žádost odeslána, čeká na potvrzení.');
   }
@@ -516,8 +546,8 @@ function kresliTyden() {
         const popis = `${misto}, ${zkratkaDne(den)} ${kratkeDatum(den)}: dopoledne ${a.text}, odpoledne ${b.text}`;
         const z = (p) => (p.tr === 'zw' || p.tr === 'zo' ? '<b class="zb">Z</b>' : '');
         h += a.tr === b.tr && a.text === b.text
-          ? `<button type="button" class="mc ${a.tr}" data-den="${den}" data-misto="${misto}" aria-label="${esc(popis)}">${IKONA[a.tr]}${z(a)}</button>`
-          : `<button type="button" class="mc split" data-den="${den}" data-misto="${misto}" aria-label="${esc(popis)}"><u class="${a.tr}"></u><u class="${b.tr}"></u></button>`;
+          ? `<button type="button" class="mc ${a.tr}${a.vyhr && a.tr === 'f' ? ' v' : ''}" data-den="${den}" data-misto="${misto}" aria-label="${esc(popis)}">${IKONA[a.tr]}${z(a)}</button>`
+          : `<button type="button" class="mc split" data-den="${den}" data-misto="${misto}" aria-label="${esc(popis)}"><u class="${a.tr}${a.vyhr && a.tr === 'f' ? ' v' : ''}"></u><u class="${b.tr}${b.vyhr && b.tr === 'f' ? ' v' : ''}"></u></button>`;
       }
     }
   }

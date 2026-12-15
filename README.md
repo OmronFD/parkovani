@@ -4,7 +4,12 @@ Webová aplikace (PWA) pro rezervaci 10 parkovacích míst. Běží na GitHub Pa
 data a přihlášení zajišťuje Firebase (plán Spark zdarma). Celé rozhraní je česky.
 
 - **Místa:** Dock 3 (hlavní budova) 255–259, Dock 4 (vedlejší budova) 378–382.
-  Stání 258 a 259 jsou vyhrazená pro manažery; administrátor je může na konkrétní den uvolnit.
+  Stání 258 a 259 jsou vyhrazená pro manažery: **administrátoři je zapisují vždy** (mají je volná, jen
+  lehce fialově odlišená), běžný uživatel je zabere, až když je administrátor na konkrétní den uvolní
+  (v **Detaily** na tom stání: „Uvolnit stání pro všechny zaměstnance“).
+- **Administrátor zapíše rezervaci na kteréhokoli uživatele** (v **Detaily** vybere „Zapsat na zaměstnance“;
+  seznam se bere z kolekce `users`) nebo napíše jméno někoho bez účtu. Uživatel pak rezervaci vidí jako svou
+  a může ji zrušit.
 - **Rezervace na 2 kliky:** klik na volné políčko, klik na **Odeslat** (pro mě, celý den).
   **Detaily** = zákazník, dopoledne / odpoledne. Vlastní rezervace: **Zrušit** / **Upravit**.
 - **Okno pro uživatele:** první 3 pracovní dny od dneška (bez víkendů a státních svátků ČR),

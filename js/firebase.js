@@ -10,7 +10,7 @@ import {
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator,
   collection, doc, query, where, onSnapshot, runTransaction, writeBatch,
-  serverTimestamp, getDoc, setDoc, deleteDoc,
+  serverTimestamp, getDoc, getDocs, setDoc, deleteDoc,
 } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 
 // Konfigurace projektu je v samostatném souboru (viz README).
@@ -41,5 +41,5 @@ if (EMULATOR) {
 export {
   onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail,
   collection, doc, query, where, onSnapshot, runTransaction, writeBatch,
-  serverTimestamp, getDoc, setDoc, deleteDoc,
+  serverTimestamp, getDoc, getDocs, setDoc, deleteDoc,
 };

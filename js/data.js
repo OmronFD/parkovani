@@ -3,9 +3,9 @@
 // tehdy, když se mezitím nezměnily. Na serveru to navíc hlídá firestore.rules.
 import {
   collection, doc, query, where, onSnapshot, runTransaction, writeBatch,
-  serverTimestamp, getDoc, setDoc, deleteDoc,
+  serverTimestamp, getDoc, getDocs, setDoc, deleteDoc,
 } from './firebase.js';
-import { db } from './firebase.js';
+import { db, auth } from './firebase.js';
 import { PULKY, pulkyCasti } from './mista.js';
 import { dnesPraha, oknoUzivatele } from './datum.js';
 
@@ -84,6 +84,15 @@ async function planZnacky(tx, den, uid, misto) {
   return { ref, data, akce: 'prepis' };
 }
 
+// Administrátor zapisuje rezervaci „pro mě“ za jiného uživatele: omezení jedné rezervace na den
+// pro něj neplatí, ale značka se založí (když ještě není), aby si ten uživatel sám nevzal
+// druhé místo. Existující značku nechá být.
+async function planZnackyAdmin(tx, den, uid, misto) {
+  const ref = refJedno(den, uid);
+  const s = await tx.get(ref);
+  return s.exists() ? { akce: 'zadna' } : { ref, data: { den, uid, misto }, akce: 'vytvor' };
+}
+
 function zapisZnacku(tx, plan) {
   if (plan?.akce === 'vytvor' || plan?.akce === 'prepis') tx.set(plan.ref, plan.data);
 }
@@ -111,6 +120,14 @@ export function sleduj(od, doDne, cb, chyba) {
   return () => { u1(); u2(); };
 }
 
+// Všichni uživatelé s rolí (jen administrátor je smí číst): pro zápis rezervace za jiného.
+export async function nactiUzivatele() {
+  const s = await getDocs(collection(db, 'users'));
+  return s.docs.map((d) => ({ uid: d.id, ...d.data() }))
+    .filter((u) => ['admin', 'user'].includes(u.role) && u.jmeno)
+    .sort((a, b) => a.jmeno.localeCompare(b.jmeno, 'cs'));
+}
+
 export async function nactiNastaveni() {
   try {
     const s = await getDoc(doc(db, 'nastaveni', 'mista'));
@@ -130,7 +147,10 @@ export async function vytvor({ den, misto, cast, typ, zakaznik, popis = '' }, kd
     const snimky = await Promise.all(pulky.map((p) => tx.get(refRez(den, misto, p))));
     if (snimky.some((s) => s.exists())) throw new ObsazenoError();
     // Běžný uživatel smí mít na den jen jednu rezervaci pro sebe (zákazníků může víc).
-    const znacka = !admin && typ === 'zamestnanec' ? await planZnacky(tx, den, kdo.uid, misto) : null;
+    const zaJineho = admin && typ === 'zamestnanec' && kdo.uid !== auth.currentUser?.uid;
+    const znacka = typ !== 'zamestnanec' ? null
+      : admin ? (zaJineho ? await planZnackyAdmin(tx, den, kdo.uid, misto) : null)
+      : await planZnacky(tx, den, kdo.uid, misto);
     const plan = mimo ? await planSlotu(tx, den, kdo.uid, misto, dnes) : null;
     zapisZnacku(tx, znacka);
     if (plan && plan.akce !== 'zadna') tx.set(refSlot(kdo.uid, plan.slot), plan.data);

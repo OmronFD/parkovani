@@ -157,3 +157,9 @@ button{font:inherit;color:inherit}
 .req .popis{font-size:13px;margin:0 0 8px;overflow-wrap:anywhere;background:#fff7e0;border-radius:6px;padding:4px 6px}
 .sheet textarea{width:100%;padding:12px;border:1.5px solid var(--line);border-radius:10px;font-size:16px;margin:4px 0 8px;font-family:inherit;resize:none}
 .sheet textarea.spatne{border-color:var(--red)}
+
+/* Stání manažerů pro administrátora: volné, jen lehce odlišené (fialkový nádech) */
+.f.v{background:#f1ecfa;border-color:var(--res-bd);color:#4d3f6b}
+.mc.f.v,.mc.split u.f.v{background:#f1ecfa;border-color:var(--res-bd)}
+.sw.v{background:#f1ecfa;border-color:var(--res-bd);border-style:dashed}
+.sheet select{width:100%;padding:12px;border:1.5px solid var(--line);border-radius:10px;font-size:16px;margin:4px 0 8px;background:#fff}

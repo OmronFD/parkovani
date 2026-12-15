@@ -1,0 +1,257 @@
+rules_version = '2';
+
+// Pravidla pro rezervace parkovacích míst.
+// Vše, co aplikace dovolí nebo zakáže, se tu vynucuje znovu na serveru.
+//
+// Datový model:
+//   users/{uid}                 role ('admin' | 'user') a jmeno; zakládá a mění jen správce v konzoli
+//   rezervace/{den}_{misto}_{pul}
+//                               jedna půlka dne (dopoledne / odpoledne) na jednom místě.
+//                               Rezervace na celý den = dva dokumenty s cast = 'cely_den'.
+//                               Pevné ID dokumentu znamená, že dvě rezervace téže půlky
+//                               nemohou existovat současně ani při souběžném zápisu.
+//   odblokovano/{den}_{misto}   administrátor uvolnil stání manažera (258, 259) na daný den
+//   nastaveni/{doc}             popisky (např. jména u vyhrazených stání); jen čtení
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------------- Uživatel a role ----------------
+
+    function prihlasen() {
+      return request.auth != null;
+    }
+
+    function cestaProfilu() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function maProfil() {
+      return prihlasen() && exists(cestaProfilu());
+    }
+
+    function jeClen() {
+      return maProfil() && get(cestaProfilu()).data.role in ['admin', 'user'];
+    }
+
+    function jeAdmin() {
+      return maProfil() && get(cestaProfilu()).data.role == 'admin';
+    }
+
+    function mojeJmeno() {
+      return get(cestaProfilu()).data.jmeno;
+    }
+
+    // ---------------- Čas v pásmu Europe/Prague ----------------
+    // Pravidla znají jen čas UTC (request.time). Pražský posun se dopočítá podle
+    // pravidla EU: letní čas (UTC+2) od poslední neděle v březnu 1:00 UTC
+    // do poslední neděle v říjnu 1:00 UTC, jinak zimní čas (UTC+1).
+
+    function DEN_MS() {
+      return 86400000;
+    }
+
+    // Půlnoc UTC poslední neděle v měsíci (v ms). Měsíc musí mít 31 dní (březen, říjen).
+    // denVTydnu: 0 = pondělí … 6 = neděle, takže (denVTydnu + 1) % 7 je počet dní,
+    // o které je 31. den po neděli.
+    function posledniNedeleMs(rok, mesic) {
+      let c31 = cisloDne(timestamp.date(rok, mesic, 31));
+      return (c31 - (denVTydnu(c31) + 1) % 7) * DEN_MS();
+    }
+
+    function posunPrahaMs(tedMs, rok) {
+      let zacatekLeta = posledniNedeleMs(rok, 3) + 3600000;
+      let konecLeta = posledniNedeleMs(rok, 10) + 3600000;
+      return (tedMs >= zacatekLeta && tedMs < konecLeta) ? 7200000 : 3600000;
+    }
+
+    // Dnešní pražské datum jako timestamp o půlnoci UTC.
+    function dnesPraha() {
+      let ted = request.time.toMillis();
+      return timestamp.value(ted + posunPrahaMs(ted, request.time.year())).date();
+    }
+
+    // ---------------- Pracovní dny ----------------
+
+    // Den jako celé číslo: počet dní od 1. 1. 1970 (UTC). Pracuje se jen
+    // s celými čísly, což šetří limit 1000 vyhodnocených výrazů na požadavek.
+    function cisloDne(t) {
+      return int(t.toMillis() / DEN_MS());
+    }
+
+    // Text 'RRRR-MM-DD' → číslo dne.
+    function cisloDneZTextu(den) {
+      let c = den.split('-');
+      return cisloDne(timestamp.date(int(c[0]), int(c[1]), int(c[2])));
+    }
+
+    // Den v týdnu z čísla dne: 0 = pondělí … 6 = neděle (1. 1. 1970 byl čtvrtek = 3).
+    function denVTydnu(c) {
+      return (c + 3) % 7;
+    }
+
+    // Státní svátky ČR jako čísla dnů (viz cisloDne), po letech. Vrátí se jen
+    // seznam daného roku. Odpovídají seznamu RRRRMMDD v js/svatky.js (hlídá test).
+    // Pro neuvedený rok vrací [].
+    function svatkyRoku(rok) {
+        return rok == 2026 ? [20454, 20546, 20549, 20574, 20581, 20639, 20640, 20724, 20754, 20774, 20811, 20812, 20813]
+           : rok == 2027 ? [20819, 20903, 20906, 20939, 20946, 21004, 21005, 21089, 21119, 21139, 21176, 21177, 21178]
+           : rok == 2028 ? [21184, 21288, 21291, 21305, 21312, 21370, 21371, 21455, 21485, 21505, 21542, 21543, 21544]
+           : rok == 2029 ? [21550, 21638, 21641, 21670, 21677, 21735, 21736, 21820, 21850, 21870, 21907, 21908, 21909]
+           : rok == 2030 ? [21915, 22023, 22026, 22035, 22042, 22100, 22101, 22185, 22215, 22235, 22272, 22273, 22274]
+           : [];
+    }
+
+    // Okno běžného uživatele: první 3 pracovní dny počínaje dneškem.
+    // Pracuje s množinami čísel dnů (cyklus v pravidlech není):
+    //   dny       = dnes … dnes + 9 (nejdelší okno v letech 2026–2030 je 9 dní,
+    //               např. 22. 12. 2029 → 27., 28. a 31. 12.),
+    //   pracovni  = dny bez víkendů a bez státních svátků,
+    //   cílový den musí být pracovní a před ním smějí být nejvýš 2 pracovní dny.
+    function vOkne(den) {
+      let dnes = dnesPraha();
+      let d0 = cisloDne(dnes);
+      let n = cisloDneZTextu(den) - d0;                      // cílový den = dnes + n
+      let dny = [d0, d0 + 1, d0 + 2, d0 + 3, d0 + 4, d0 + 5, d0 + 6, d0 + 7, d0 + 8, d0 + 9];
+      let so = d0 + (12 - denVTydnu(d0)) % 7;                 // nejbližší sobota (i dnešní)
+      let vikend = [so - 6, so, so + 1, so + 7, so + 8];      // so - 6 = neděle před ní
+      let pracovni = dny.toSet().difference(vikend.toSet())
+                       .difference(svatkyRoku(dnes.year()).concat(svatkyRoku(dnes.year() + 1)).toSet());
+      return n >= 0 && n < 10
+        && (d0 + n) in pracovni
+        // dnešek (n = 0) nemá před sebou nic; prázdný řez dny[0:0] Firestore nepřipouští
+        && (n == 0 || pracovni.intersection(dny[0:n].toSet()).size() < 3);
+    }
+
+    // ---------------- Rezervace: kontrola dat ----------------
+
+    function MISTA() {
+      return [255, 256, 257, 258, 259, 378, 379, 380, 381, 382];
+    }
+
+    function VYHRAZENA() {
+      return [258, 259];
+    }
+
+    function POLE() {
+      return ['den', 'misto', 'pul', 'cast', 'uid', 'jmeno', 'stav', 'vytvoreno', 'typ', 'zakaznik'];
+    }
+
+    function druhaPul(pul) {
+      return pul == 'dopoledne' ? 'odpoledne' : 'dopoledne';
+    }
+
+    // Cesta k druhé půlce téhož místa a dne.
+    function cestaSourozence(d) {
+      return /databases/$(database)/documents/rezervace/$(d.den + '_' + string(d.misto) + '_' + druhaPul(d.pul));
+    }
+
+    function platna(id, d) {
+      return d.keys().hasAll(POLE()) && d.keys().hasOnly(POLE())
+        && d.den is string && d.den.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && d.misto is int && d.misto in MISTA()
+        && d.pul in ['dopoledne', 'odpoledne']
+        && id == d.den + '_' + string(d.misto) + '_' + d.pul
+        && (d.cast == d.pul || d.cast == 'cely_den')
+        && d.uid is string && d.uid.size() > 0
+        && d.jmeno is string && d.jmeno.size() > 0 && d.jmeno.size() <= 60
+        && d.stav in ['ceka', 'potvrzeno']
+        && d.vytvoreno is timestamp
+        && d.typ in ['zamestnanec', 'zakaznik']
+        && d.zakaznik is string
+        && (d.typ == 'zakaznik'
+              ? (d.zakaznik.size() > 0 && d.zakaznik.size() <= 80)
+              : d.zakaznik == '');
+    }
+
+    // Celý den = obě půlky po zápisu existují a mají stejné údaje.
+    // Půlka dne nesmí zůstat vedle půlky, která o sobě tvrdí „celý den“.
+    function parOk(d) {
+      let s = getAfter(cestaSourozence(d));
+      return d.cast == 'cely_den'
+        ? (s != null && s.data.cast == 'cely_den' && s.data.uid == d.uid
+           && s.data.stav == d.stav && s.data.typ == d.typ
+           && s.data.zakaznik == d.zakaznik && s.data.jmeno == d.jmeno)
+        : (s == null || s.data.cast != 'cely_den');
+    }
+
+    // Smazání půlky celodenní rezervace jen spolu s druhou půlkou
+    // (nebo když se druhá půlka v témže zápisu mění na půldenní).
+    function parSmazaniOk() {
+      let s = getAfter(cestaSourozence(resource.data));
+      return resource.data.cast != 'cely_den' || s == null || s.data.cast != 'cely_den';
+    }
+
+    // Stav nové půlky: administrátor zapisuje „potvrzeno“, uživatel „ceka“.
+    // Výjimka pro úpravu vlastní rezervace (např. přesun z dopoledne na odpoledne):
+    // nová půlka smí převzít stav druhé půlky téhož místa a dne, která patřila
+    // stejnému uživateli už před zápisem.
+    function stavPriVytvoreni(d) {
+      return d.stav == (jeAdmin() ? 'potvrzeno' : 'ceka')
+        || (exists(cestaSourozence(d))
+            && get(cestaSourozence(d)).data.uid == d.uid
+            && get(cestaSourozence(d)).data.stav == d.stav);
+    }
+
+    // Stání manažerů zabere běžný uživatel, jen když je administrátor uvolnil.
+    function blokaceOk(d) {
+      return !(d.misto in VYHRAZENA())
+        || exists(/databases/$(database)/documents/odblokovano/$(d.den + '_' + string(d.misto)));
+    }
+
+    // ---------------- Kolekce ----------------
+
+    match /users/{uid} {
+      allow read: if prihlasen() && (request.auth.uid == uid || jeAdmin());
+      // Role a jména se nastavují jen v konzoli Firebase; aplikace je měnit nesmí.
+      allow write: if false;
+    }
+
+    match /nastaveni/{doc} {
+      allow read: if jeClen();
+      allow write: if false;
+    }
+
+    match /odblokovano/{id} {
+      allow read: if jeClen();
+      allow create: if jeAdmin()
+        && request.resource.data.keys().hasOnly(['den', 'misto', 'kdo', 'kdy'])
+        && request.resource.data.den is string
+        && request.resource.data.misto in VYHRAZENA()
+        && id == request.resource.data.den + '_' + string(request.resource.data.misto);
+      allow delete: if jeAdmin();
+      allow update: if false;
+    }
+
+    match /rezervace/{id} {
+      allow read: if jeClen();
+
+      // Nová půlka: zápis do existujícího dokumentu se posuzuje jako úprava (update),
+      // takže obsazené pole nikdo cizí nepřepíše.
+      allow create: if jeClen()
+        && platna(id, request.resource.data)
+        && parOk(request.resource.data)
+        && request.resource.data.vytvoreno == request.time
+        && stavPriVytvoreni(request.resource.data)
+        && (jeAdmin()
+            || (request.resource.data.uid == request.auth.uid
+                && request.resource.data.jmeno == mojeJmeno()
+                && vOkne(request.resource.data.den)
+                && blokaceOk(request.resource.data)));
+
+      // Úprava: uživatel jen vlastní rezervaci v okně a jen část dne / zákazníka,
+      // stav nikdy. Administrátor navíc stav (potvrzení) a jméno.
+      allow update: if jeClen()
+        && platna(id, request.resource.data)
+        && parOk(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
+             jeAdmin() ? ['cast', 'typ', 'zakaznik', 'stav', 'jmeno'] : ['cast', 'typ', 'zakaznik'])
+        && (jeAdmin()
+            || (resource.data.uid == request.auth.uid && vOkne(resource.data.den)));
+
+      // Smazání: uživatel jen vlastní (i potvrzenou), administrátor libovolnou.
+      allow delete: if jeClen()
+        && parSmazaniOk()
+        && (jeAdmin() || resource.data.uid == request.auth.uid);
+    }
+  }
+}

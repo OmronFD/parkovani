@@ -1,0 +1,148 @@
+/* Parkování – styly podle schváleného návrhu (navrh/navrh.html).
+   Mobil první: celá aplikace se vejde na jednu obrazovku bez rolování. */
+:root{
+  --bg:#eef1f5; --ink:#1b2430; --mute:#5d6a7a; --line:#d5dbe3; --brand:#0b57a4;
+  --free-bd:#8a97a8; --mine-bg:#d8ecff; --mine-bd:#0b57a4;
+  --wait-bg:#fff1c9; --wait-bd:#b57a00; --ok-bg:#d7f2dc; --ok-bd:#1f7a37;
+  --res-bg:#e6e1ee; --res-bd:#6a5a86; --sel-bg:#0b57a4;
+  --cust-bg:#ffe0ec; --cust-bd:#b3195a;   /* zákazník */
+  --red:#a4262c;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%}
+body{font:15px/1.3 system-ui,"Segoe UI",Roboto,sans-serif;background:#cfd6df;color:var(--ink)}
+button{font:inherit;color:inherit}
+[hidden]{display:none!important}
+
+/* Kostra: výška obrazovky, obsah se roztáhne mezi hlavičku a spodní lištu */
+.appka{max-width:640px;margin:0 auto;height:100dvh;background:var(--bg);display:flex;flex-direction:column;position:relative;overflow:hidden}
+.top{background:var(--brand);color:#fff;padding:10px 14px;padding-top:max(10px,env(safe-area-inset-top));display:flex;justify-content:space-between;align-items:center;flex:none}
+.top b{font-size:17px}.top small{opacity:.85;display:block;font-size:12px}
+.avatar{background:#ffffff33;border:0;border-radius:20px;padding:8px 12px;font-size:13px;color:#fff;min-height:40px;cursor:pointer}
+.main{flex:1;display:flex;flex-direction:column;padding:8px 8px 6px;min-height:0}
+.stred{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:24px;text-align:center;gap:14px}
+.banner{background:#fde7e9;color:#7a1c22;border-bottom:1px solid #e5b4b7;padding:8px 12px;font-size:13px;flex:none}
+
+/* Spodní navigace */
+.nav{flex:none;background:#fff;border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom)}
+.nav button{flex:1;background:none;border:0;padding:5px 0 7px;font-size:11px;color:var(--mute);min-height:52px;cursor:pointer;position:relative}
+.nav button.on{color:var(--brand);font-weight:700;box-shadow:inset 0 3px 0 var(--brand)}
+.nav i{display:block;font-style:normal;font-size:18px}
+.pocet{position:absolute;top:4px;left:calc(50% + 8px);background:var(--cust-bd);color:#fff;border-radius:9px;font-size:10px;padding:1px 5px;font-weight:700}
+.pocet:empty{display:none}
+
+/* Mřížka 3 dny × 10 míst */
+.g{flex:1;display:grid;grid-template-columns:44px repeat(3,1fr);gap:4px;min-height:0;
+   grid-template-rows:36px 16px repeat(5,minmax(0,1fr)) 16px repeat(5,minmax(0,1fr))}
+.dh{background:#fff;border-radius:8px;text-align:center;font-size:11px;color:var(--mute);padding:2px;line-height:1.2;border:1.5px solid var(--line);display:flex;flex-direction:column;justify-content:center;overflow:hidden}
+.dh b{display:block;font-size:13px;color:var(--ink)}.dh.on{background:var(--brand);border-color:var(--brand);color:#fff}.dh.on b{color:#fff}
+.dh.vikend{color:var(--red)}
+.dock{grid-column:1/-1;font-size:11px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;align-self:end}
+.dock span{font-weight:400;text-transform:none}
+.pl{display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px}
+
+/* Buňka = dvě poloviny (dopoledne nahoře, odpoledne dole); celý den = jedno políčko */
+.c{display:grid;grid-template-rows:1fr 1fr;gap:2px;min-height:0;border:0;padding:0;background:none;cursor:pointer;border-radius:7px}
+.c:focus-visible{outline:3px solid #ff9e1b;outline-offset:1px}
+.c.pick{outline:3px solid var(--brand);outline-offset:1px}
+.h{border:2px solid;border-radius:6px;font-size:11px;padding:0 4px;display:flex;align-items:center;gap:3px;overflow:hidden;white-space:nowrap;min-height:0;line-height:1;text-align:left}
+.h i{font-style:normal;flex:none;font-size:11px}
+.h span{overflow:hidden;text-overflow:ellipsis}
+.h.full{grid-row:1/3;white-space:normal}
+/* celodenní políčko: dlouhé jméno se zalomí na 2 řádky, teprve pak zkrátí (…) */
+.h.full span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.2;word-break:break-word}
+.f{background:#fff;border-color:var(--free-bd);border-style:dashed;color:#6b7785}
+.m{background:var(--mine-bg);border-color:var(--mine-bd)}
+.w{background:var(--wait-bg);border-color:var(--wait-bd);border-style:dotted}
+.o{background:var(--ok-bg);border-color:var(--ok-bd)}
+.r{background:var(--res-bg);border-color:var(--res-bd);border-style:double;color:#3d3252}
+.s{background:var(--sel-bg);border-color:var(--sel-bg);color:#fff;font-weight:700}
+/* zákazník: vlastní barva; stav nese ikona a styl rámečku (tečkovaný = čeká, plný = potvrzeno) */
+.zw{background:var(--cust-bg);border-color:var(--cust-bd);border-style:dotted}
+.zo{background:var(--cust-bg);border-color:var(--cust-bd)}
+.zb{flex:none;background:var(--cust-bd);color:#fff;border-radius:4px;font-size:10px;font-weight:700;padding:1px 3px;line-height:1.2}
+
+.legend{display:flex;flex-wrap:wrap;justify-content:center;gap:2px 9px;font-size:11px;color:var(--mute);margin:5px 2px 0;flex:none}
+.sw{display:inline-block;width:11px;height:11px;border-radius:3px;vertical-align:-1px;margin-right:3px;border:2px solid}
+.hint{font-size:12px;color:var(--mute);text-align:center;margin:4px 0 0;flex:none;min-height:16px}
+
+/* navigace dnů pro administrátora a týdne */
+.adminnav,.wk{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex:none}
+.btn{background:#fff;border:1.5px solid var(--line);border-radius:10px;width:48px;height:40px;text-align:center;font-size:22px;line-height:1;cursor:pointer}
+
+/* Týden: 7 sloupců */
+.gm{grid-template-columns:34px repeat(7,1fr);gap:3px}
+.gm .pl{font-size:12px}
+.mc{border:2px solid;border-radius:5px;font-size:13px;display:flex;align-items:center;justify-content:center;min-height:0;line-height:1;overflow:hidden;cursor:pointer;padding:0;background:#fff}
+.mc.f{border-color:var(--free-bd);border-style:dashed;color:#6b7785}
+.mc.m{background:var(--mine-bg);border-color:var(--mine-bd)}.mc.w{background:var(--wait-bg);border-color:var(--wait-bd);border-style:dotted}
+.mc.o{background:var(--ok-bg);border-color:var(--ok-bd)}.mc.r{background:var(--res-bg);border-color:var(--res-bd);border-style:double}
+.mc.zw{background:var(--cust-bg);border-color:var(--cust-bd);border-style:dotted}.mc.zo{background:var(--cust-bg);border-color:var(--cust-bd)}
+.mc .zb{margin-left:1px}
+.mc.split{flex-direction:column;border:0;gap:1px;background:none}
+.mc.split u{flex:1;width:100%;border:1.5px solid;border-radius:3px;display:block;text-decoration:none}
+.mc.split u.f{background:#fff;border-color:var(--free-bd);border-style:dashed}
+.mc.split u.m{background:var(--mine-bg);border-color:var(--mine-bd)}
+.mc.split u.w{background:var(--wait-bg);border-color:var(--wait-bd);border-style:dotted}
+.mc.split u.o{background:var(--ok-bg);border-color:var(--ok-bd)}
+.mc.split u.r{background:var(--res-bg);border-color:var(--res-bd)}
+.mc.split u.zw{background:var(--cust-bg);border-color:var(--cust-bd);border-style:dotted}
+.mc.split u.zo{background:var(--cust-bg);border-color:var(--cust-bd)}
+
+/* Spodní lišta rozdělená na půlky */
+.bar{flex:none;display:flex;gap:6px;margin:6px 8px 6px;min-height:54px}
+.bar button{flex:1;border-radius:12px;text-align:center;font-weight:700;padding:8px 4px;display:flex;flex-direction:column;justify-content:center;align-items:center;cursor:pointer;line-height:1.2;border:2px solid transparent;min-width:0}
+.bar small{font-weight:400;font-size:11px;opacity:.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.bar .b-off{background:#9aa6b5;color:#fff;cursor:default}
+.bar .b-send{background:var(--brand);color:#fff;flex:1.4}
+.bar .b-det{background:#fff;color:var(--brand);border-color:var(--brand)}
+.bar .b-del{background:#fff;color:var(--red);border-color:var(--red)}
+.bar .b-ok{background:var(--ok-bd);color:#fff}
+.bar button:disabled{opacity:.5;cursor:not-allowed}
+
+/* Správa */
+.sprava{overflow:auto;padding:10px}
+.req{background:#fff;border-radius:12px;padding:10px;margin-bottom:8px;border-left:6px solid var(--wait-bd)}
+.req .who{font-weight:700;overflow-wrap:anywhere}.req .what{color:var(--mute);font-size:13px;margin:2px 0 8px}
+.req.cust{border:3px solid var(--cust-bd);border-left-width:8px;background:#fff7fa}
+.req .tag{display:inline-block;background:var(--cust-bd);color:#fff;font-size:11px;font-weight:700;border-radius:5px;padding:2px 6px;margin-right:6px;vertical-align:1px}
+.req .by{font-size:12px;color:var(--mute)}
+.sect{font-size:11px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;margin:4px 2px 6px}
+.btns{display:flex;gap:6px}
+.btns button{flex:1;text-align:center;border-radius:9px;padding:11px 0;font-size:14px;font-weight:600;border:1.5px solid var(--line);background:#fff;cursor:pointer;min-height:46px}
+.btns .y{background:var(--ok-bd);color:#fff;border-color:var(--ok-bd)}
+.btns .y.modra{background:var(--brand);border-color:var(--brand)}
+.btns .y.cervena{background:var(--red);border-color:var(--red)}
+.btns .d{color:var(--red);border-color:#e5b4b7}
+.prazdne{color:var(--mute);text-align:center;padding:30px 10px}
+
+/* Modální okna (vyjedou zespodu) */
+.modal{position:absolute;inset:0;background:#0008;display:none;align-items:flex-end;z-index:5}
+.modal.on{display:flex}
+.sheet{background:#fff;width:100%;border-radius:18px 18px 0 0;padding:18px;padding-bottom:max(18px,env(safe-area-inset-bottom));max-height:100%;overflow:auto}
+.sheet h2{margin:0 0 6px;font-size:18px}
+.sheet p{margin:0 0 4px}
+.sheet input{width:100%;padding:13px;border:1.5px solid var(--line);border-radius:10px;font-size:16px;margin:4px 0 8px}
+.sheet input.spatne{border-color:var(--red)}
+.sheet label{font-size:13px;color:var(--mute)}
+.lbl{font-size:12px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;margin:12px 0 5px}
+.seg{display:flex;gap:6px;margin-bottom:6px}
+.seg button{flex:1;text-align:center;border:2px solid var(--line);border-radius:10px;padding:11px 2px;font-weight:600;font-size:14px;cursor:pointer;min-height:46px;background:#fff}
+.seg button.on{border-color:var(--brand);background:#eaf4ff;color:var(--brand)}
+.seg button.z.on{border-color:var(--cust-bd);background:var(--cust-bg);color:var(--cust-bd)}
+.seg button:disabled{opacity:.35;text-decoration:line-through;cursor:not-allowed}
+.note2{font-size:12px;color:var(--mute);margin:8px 0 10px!important}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.chips button{border:1.5px solid var(--cust-bd);color:var(--cust-bd);background:#fff7fa;border-radius:18px;padding:8px 12px;font-size:13px;min-height:36px;cursor:pointer}
+
+/* Přihlášení */
+.login{flex:1;padding:40px 22px;overflow:auto}
+.login h1{margin:0 0 8px}
+.login label{display:block;font-size:13px;color:var(--mute);margin-top:12px}
+.login input{width:100%;padding:14px;border:1.5px solid var(--line);border-radius:10px;font-size:16px;margin-top:4px}
+.cta{display:block;width:100%;background:var(--brand);color:#fff;border:0;border-radius:12px;padding:14px;text-align:center;font-weight:700;margin-top:14px;font-size:16px;cursor:pointer;min-height:50px}
+.stred .cta{width:auto;padding:14px 28px}
+.odkaz{background:none;border:0;color:var(--brand);text-decoration:underline;padding:10px 0;cursor:pointer;min-height:44px}
+.chyba{color:var(--red);min-height:18px;margin:8px 0 0;font-size:14px}
+
+.toast{position:absolute;left:12px;right:12px;bottom:130px;background:#1b2430;color:#fff;padding:12px 14px;border-radius:10px;font-size:14px;z-index:9;box-shadow:0 4px 14px #0005}

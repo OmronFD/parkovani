@@ -1,0 +1,21 @@
+# Závislosti a logy
+node_modules/
+npm-debug.log*
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+.firebase/
+
+# Klíče servisních účtů a jiná tajemství se NIKDY nekomitují
+*service-account*.json
+*serviceAccount*.json
+*-firebase-adminsdk-*.json
+.env
+.env.*
+
+# Interní podklady (jména zaměstnanců) nepatří do veřejného repozitáře
+*.xlsx
+navrh/
+
+# Pomocné soubory Claude
+.claude/

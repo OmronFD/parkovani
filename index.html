@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Parkování</title>
+<meta name="description" content="Rezervace parkovacích míst Dock 3 / Dock 4">
+<meta name="theme-color" content="#0b57a4">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Parkování">
+<link rel="stylesheet" href="css/styl.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<div class="appka">
+  <header class="top">
+    <div><b>Parkování</b><small id="podtitul">Dock 3 / Dock 4</small></div>
+    <button class="avatar" id="uzivatel" hidden type="button"></button>
+  </header>
+
+  <div class="banner" id="offline" hidden role="status">
+    ⚠ Jste offline. Zobrazená data mohou být neaktuální a rezervovat teď nelze. Po obnovení připojení se načtou sama.
+  </div>
+
+  <!-- Načítání -->
+  <section id="s-nacitani" class="stred"><p>Načítám…</p></section>
+
+  <!-- Přihlášení: pole označená pro automatické vyplnění a správce hesel -->
+  <section id="s-login" class="login" hidden>
+    <h1>Přihlášení</h1>
+    <form id="f-login" method="post" action="#" autocomplete="on">
+      <label>E-mail
+        <input type="email" name="username" id="l-email" autocomplete="username" inputmode="email" required>
+      </label>
+      <label>Heslo
+        <input type="password" name="password" id="l-heslo" autocomplete="current-password" required>
+      </label>
+      <p class="chyba" id="l-chyba" role="alert"></p>
+      <button class="cta" type="submit" id="l-btn">Přihlásit se</button>
+    </form>
+    <button class="odkaz" type="button" id="l-zapomenute">Zapomněli jste heslo?</button>
+    <p class="hint">Přihlášení si zařízení pamatuje. Účet vám zakládá správce.</p>
+  </section>
+
+  <!-- Účet bez role -->
+  <section id="s-bezrole" class="stred" hidden>
+    <p>Váš účet zatím nemá v aplikaci přidělenou roli. Obraťte se na správce parkování.</p>
+    <button class="cta" type="button" id="b-odhlasit2">Odhlásit se</button>
+  </section>
+
+  <!-- Hlavní obrazovka: 3 dny × 10 míst -->
+  <section id="s-dny" class="main" hidden>
+    <div class="adminnav" id="adminnav" hidden>
+      <button type="button" class="btn" id="a-zpet" aria-label="Předchozí dny">‹</button>
+      <button type="button" class="odkaz" id="a-dnes">Zpět na dnešek</button>
+      <button type="button" class="btn" id="a-vpred" aria-label="Další dny">›</button>
+    </div>
+    <div class="g" id="mrizka" role="grid" aria-label="Rezervace na 3 dny"></div>
+    <div class="legend" aria-hidden="true">
+      <span><i class="sw f"></i>Volné</span><span><i class="sw s"></i>Vybráno</span><span><i class="sw m"></i>Moje</span>
+      <span><i class="sw w"></i>Čeká</span><span><i class="sw o"></i>Potvrzené</span><span><i class="sw zo"></i>Zákazník</span>
+      <span><i class="sw r"></i>Vyhrazené</span>
+    </div>
+  </section>
+
+  <!-- Týden: dny jako sloupce, místa jako řádky -->
+  <section id="s-tyden" class="main" hidden>
+    <div class="wk">
+      <button type="button" class="btn" id="t-zpet" aria-label="Předchozí týden">‹</button>
+      <b id="t-nadpis"></b>
+      <button type="button" class="btn" id="t-vpred" aria-label="Další týden">›</button>
+    </div>
+    <div class="g gm" id="tyden"></div>
+    <div class="hint" id="t-info">Klepněte na políčko pro podrobnosti</div>
+    <div class="legend" aria-hidden="true">
+      <span>○ volné</span><span>★ moje</span><span>⏳ čeká</span><span>✔ potvrzené</span>
+      <span><b class="zb">Z</b> zákazník</span><span>🔒 vyhrazené</span><span>▀▄ dop. a odp. různé</span>
+    </div>
+  </section>
+
+  <!-- Správa: čekající rezervace, zákazníci přednostně -->
+  <section id="s-sprava" class="main sprava" hidden>
+    <div id="cekajici"></div>
+  </section>
+
+  <div class="bar" id="bar" hidden></div>
+
+  <nav class="nav" id="nav" hidden>
+    <button type="button" data-v="dny" class="on"><i>🅿</i>3 dny</button>
+    <button type="button" data-v="tyden"><i>▦</i>Týden</button>
+    <button type="button" data-v="sprava" id="nav-sprava" hidden><i>⚙</i>Správa<span class="pocet" id="pocet"></span></button>
+  </nav>
+
+  <!-- Detaily / úprava rezervace -->
+  <div class="modal" id="m-det" role="dialog" aria-modal="true" aria-labelledby="d-nadpis">
+    <div class="sheet">
+      <h2 id="d-nadpis">Detaily rezervace</h2>
+      <p id="d-kde"></p>
+      <div id="d-jmeno-box" hidden>
+        <div class="lbl">Jméno zaměstnance</div>
+        <input id="d-jmeno" autocomplete="off" maxlength="60">
+      </div>
+      <div class="lbl">Pro koho</div>
+      <div class="seg" id="d-kdo">
+        <button type="button" data-v="zamestnanec">Pro mě</button>
+        <button type="button" data-v="zakaznik" class="z">Pro zákazníka</button>
+      </div>
+      <div id="d-zak-box" hidden>
+        <label>Jméno zákazníka / firmy *
+          <input id="d-zakaznik" autocomplete="off" maxlength="80" placeholder="např. ACME s.r.o., p. Svoboda">
+        </label>
+        <div class="chips" id="d-posledni"></div>
+      </div>
+      <div class="lbl">Část dne</div>
+      <div class="seg" id="d-cast">
+        <button type="button" data-v="cely_den">Celý den</button>
+        <button type="button" data-v="dopoledne">Dopoledne</button>
+        <button type="button" data-v="odpoledne">Odpoledne</button>
+      </div>
+      <p class="note2" id="d-pozn"></p>
+      <button type="button" class="odkaz" id="d-zablokovat" hidden>🔒 Znovu zablokovat stání manažera</button>
+      <div class="btns">
+        <button type="button" id="d-zpet">Zpět</button>
+        <button type="button" class="y modra" id="d-ok">Odeslat</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Potvrzovací dotaz -->
+  <div class="modal" id="m-dotaz" role="alertdialog" aria-modal="true" aria-labelledby="q-nadpis">
+    <div class="sheet">
+      <h2 id="q-nadpis"></h2>
+      <p id="q-text"></p>
+      <div class="btns">
+        <button type="button" id="q-ne">Ponechat</button>
+        <button type="button" class="y" id="q-ano">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+</div>
+</body>
+</html>

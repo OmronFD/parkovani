@@ -146,3 +146,14 @@ button{font:inherit;color:inherit}
 .chyba{color:var(--red);min-height:18px;margin:8px 0 0;font-size:14px}
 
 .toast{position:absolute;left:12px;right:12px;bottom:130px;background:#1b2430;color:#fff;padding:12px 14px;border-radius:10px;font-size:14px;z-index:9;box-shadow:0 4px 14px #0005}
+
+/* Mimořádné rezervace (mimo běžné dny): vykřičník, popis, schvalování */
+.dh.mimo{border-color:var(--wait-bd);border-style:dashed}
+.hint.info{color:var(--ink);background:#fff7e0;border:1px solid var(--wait-bd);border-radius:8px;padding:3px 6px;margin:0 0 4px;line-height:1.25}
+.hint.info b{color:var(--red)}
+.bar .b-mimo{background:#b86e00}
+.req.special{border-left-color:var(--red)}
+.req .tag.vykr{background:var(--red);margin-bottom:4px}
+.req .popis{font-size:13px;margin:0 0 8px;overflow-wrap:anywhere;background:#fff7e0;border-radius:6px;padding:4px 6px}
+.sheet textarea{width:100%;padding:12px;border:1.5px solid var(--line);border-radius:10px;font-size:16px;margin:4px 0 8px;font-family:inherit;resize:none}
+.sheet textarea.spatne{border-color:var(--red)}

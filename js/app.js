@@ -5,7 +5,8 @@ import {
 } from './firebase.js';
 import {
   nactiProfil, sleduj, nactiNastaveni, vytvor, uprav, smaz, potvrd, odblokuj, zablokuj,
-  seskup, ObsazenoError, idRezervace,
+  seskup, ObsazenoError, DenError, ZvlastniError, idRezervace, sledujZvlastni,
+  DOHLED_DNI, MAX_ZVLASTNICH, jeMimoOkno,
 } from './data.js';
 import { collection, query, where, onSnapshot } from './firebase.js';
 import { db } from './firebase.js';
@@ -23,10 +24,11 @@ const stav = {
   user: null, profil: null, admin: false,
   dnes: dnesPraha(),
   dny: [],                 // 3 zobrazené dny na hlavní obrazovce
-  adminStart: null,        // administrátor může listovat dny
+  zacatek: null,           // první zobrazený den při listování (null = dnešek)
   rez: new Map(), odblok: new Set(), // data pro hlavní obrazovku
   tydenStart: null, tydenRez: new Map(), tydenOdblok: new Set(),
   cekajici: [],
+  zvlastni: [],            // přihrádky mimořádných rezervací přihlášeného uživatele
   nastaveni: {},
   vyber: null,             // { den, misto, cast } nebo { den, misto, rez } pro existující rezervaci
   pohled: 'dny',
@@ -43,9 +45,22 @@ function zprava(text) {
   toastCas = setTimeout(() => { t.hidden = true; }, 4500);
 }
 
+const ZVLASTNI_ZABRAN = `Máte už ${MAX_ZVLASTNICH} mimořádné rezervace. Zrušte některou, nebo počkejte, až proběhne.`;
+const DEN_ZABRAN = 'Na tento den už máte rezervaci pro sebe. Zrušte ji, nebo rezervujte pro zákazníka.';
+
+// Má přihlášený uživatel (ne administrátor) na ten den rezervaci „pro mě“ na jiném místě?
+// Server to hlídá také (firestore.rules); tohle jen ušetří cestu na server a dá hned hlášku.
+function mamDenJinde(den, misto) {
+  if (stav.admin) return false;
+  return [...stav.rez.values()].some((r) => r.den === den && r.uid === stav.user.uid
+    && r.typ === 'zamestnanec' && r.misto !== misto);
+}
+
 // Srozumitelný text chyby ze zápisu.
 function textChyby(e) {
   if (e instanceof ObsazenoError) return 'Místo mezitím obsadil někdo jiný. Vyberte jiné.';
+  if (e instanceof DenError) return DEN_ZABRAN;
+  if (e instanceof ZvlastniError) return ZVLASTNI_ZABRAN;
   const kod = e?.code || '';
   if (!navigator.onLine || kod === 'unavailable') return 'Bez připojení k internetu. Zkuste to znovu po obnovení sítě.';
   if (kod === 'permission-denied') return 'Zápis byl odmítnut: místo je obsazené, den je mimo povolené dny, nebo k tomu nemáte oprávnění.';
@@ -141,12 +156,17 @@ onAuthStateChanged(auth, async (user) => {
   $('uzivatel').textContent = (profil.jmeno || user.email) + (stav.admin ? ' · admin' : '') + ' ▾';
   $('uzivatel').hidden = false;
   $('nav-sprava').hidden = !stav.admin;
-  $('adminnav').hidden = !stav.admin;
+  $('adminnav').hidden = false;
   stav.nastaveni = await nactiNastaveni();
-  stav.adminStart = null;
+  stav.zacatek = null;
   stav.tydenStart = pondeli(stav.dnes);
   prepniPohled('dny');
   if (stav.admin) sledujCekajici();
+  else {
+    // přihrádky mimořádných rezervací: počet využitých z MAX_ZVLASTNICH
+    stav.zvlastni = [];
+    stav.odhlasit.push(sledujZvlastni(user.uid, (m) => { stav.zvlastni = m; ukazInfo(); if (stav.vyber) kresliListu(); }, () => {}));
+  }
 });
 
 function zrusOdbery() {
@@ -168,10 +188,10 @@ function prepniPohled(p) {
   if (p === 'sprava') kresliSpravu();
 }
 
-// Dny hlavní obrazovky: uživatel vždy první 3 pracovní dny od dneška,
-// administrátor může listovat.
+// Dny hlavní obrazovky: výchozí jsou první 3 pracovní dny od dneška. Listovat dopředu
+// mohou všichni (dny mimo běžné okno = mimořádná žádost), dozadu jen administrátor.
 function nastavDny() {
-  const start = stav.admin && stav.adminStart ? stav.adminStart : stav.dnes;
+  const start = stav.zacatek || stav.dnes;
   stav.dny = oknoUzivatele(start);
   stav.vyber = null;
   odberDny?.();
@@ -182,17 +202,35 @@ function nastavDny() {
     kresliDny(); kresliListu();
   }, (e) => zprava(textChyby(e)));
   stav.odhlasit.push(() => odberDny?.());
-  kresliDny(); kresliListu();
+  kresliDny(); kresliListu(); ukazInfo();
 }
 
-$('a-vpred').addEventListener('click', () => { stav.adminStart = pridejDny(stav.dny[2], 1); nastavDny(); });
+// Je den pro přihlášeného běžného uživatele mimo běžné okno (mimořádná žádost)?
+const jeMimo = (den) => !stav.admin && jeMimoOkno(den, stav.dnes);
+// Kolik mimořádných rezervací má uživatel právě otevřených (den ještě neuplynul).
+const otevrenychZvlastnich = () => stav.zvlastni.filter((m) => m.den >= stav.dnes).length;
+
+// Řádek pod listováním: vysvětlení dnů s vykřičníkem a využití přihrádek.
+function ukazInfo() {
+  const info = $('d-info');
+  const mimoDny = !stav.admin && stav.dny.some(jeMimo);
+  info.hidden = !mimoDny;
+  if (mimoDny) info.innerHTML = `<b>!</b> Mimořádné dny: žádost s popisem, schvaluje administrátor · využito ${otevrenychZvlastnich()} z ${MAX_ZVLASTNICH}`;
+}
+
+$('a-vpred').addEventListener('click', () => {
+  const dalsi = pridejDny(stav.dny[2], 1);
+  if (!stav.admin && dalsi > pridejDny(stav.dnes, DOHLED_DNI)) { zprava(`Rezervovat lze nejvýš ${DOHLED_DNI} dní dopředu.`); return; }
+  stav.zacatek = dalsi; nastavDny();
+});
 $('a-zpet').addEventListener('click', () => {
   // 3 pracovní dny před prvním zobrazeným
   let d = stav.dny[0], n = 0;
   while (n < 3) { d = pridejDny(d, -1); if (jePracovni(d)) n++; }
-  stav.adminStart = d; nastavDny();
+  // běžný uživatel dozadu nejdál na dnešek
+  stav.zacatek = !stav.admin && d <= stav.dnes ? null : d; nastavDny();
 });
-$('a-dnes').addEventListener('click', () => { stav.adminStart = null; nastavDny(); });
+$('a-dnes').addEventListener('click', () => { stav.zacatek = null; nastavDny(); });
 
 // ---------------- Stav políčka ----------------
 // Vrací pro půlku: { tr: třída stavu, text, rez (data půlky nebo null), moje }
@@ -227,7 +265,7 @@ function htmlPulky(p, cela, vybrana) {
 function kresliDny() {
   const v = stav.vyber;
   let h = '<div></div>' + stav.dny.map((d) =>
-    `<div class="dh ${d === stav.dnes ? 'on' : ''}">${popisekDne(d, stav.dnes)}<b>${zkratkaDne(d)} ${kratkeDatum(d)}</b></div>`).join('');
+    `<div class="dh ${d === stav.dnes ? 'on' : ''}${jeMimo(d) ? ' mimo' : ''}">${popisekDne(d, stav.dnes)}<b>${zkratkaDne(d)} ${kratkeDatum(d)}${jeMimo(d) ? ' !' : ''}</b></div>`).join('');
   for (const dock of DOCKY) {
     h += `<div class="dock">${dock.nazev} <span>· ${dock.popis}</span></div>`;
     for (const misto of dock.mista) {
@@ -274,7 +312,13 @@ async function klik(den, misto) {
   if (moje) stav.vyber = { den, misto, rez: moje.rez };
   else if (stav.admin && cizi && !(a.tr === 'f' || b.tr === 'f')) stav.vyber = { den, misto, rez: cizi.rez };
   else if (a.tr === 'f' || b.tr === 'f') {
-    if (!stav.admin && !oknoUzivatele(stav.dnes).includes(den)) { zprava('Na tento den zatím nelze rezervovat.'); return; }
+    if (jeMimo(den)) {
+      if (den > pridejDny(stav.dnes, DOHLED_DNI)) { zprava(`Rezervovat lze nejvýš ${DOHLED_DNI} dní dopředu.`); return; }
+      // všechny přihrádky využité a toto místo v žádné není (druhá půlka téhož místa se počítá k téže)
+      if (otevrenychZvlastnich() >= MAX_ZVLASTNICH && !stav.zvlastni.some((m) => m.den === den && m.misto === misto)) {
+        zprava(ZVLASTNI_ZABRAN); return;
+      }
+    }
     stav.vyber = { den, misto, cast: a.tr === 'f' && b.tr === 'f' ? 'cely_den' : (a.tr === 'f' ? 'dopoledne' : 'odpoledne') };
   } else {
     zprava(`Místo ${misto} je obsazené: ${a.text}${a.text !== b.text ? ' / ' + b.text : ''}.`);
@@ -310,6 +354,13 @@ function kresliListu() {
     $('b-zrusit').onclick = () => zrusRezervaci(r);
     $('b-upravit').onclick = () => otevriDetaily(r);
     if ($('b-potvrdit')) $('b-potvrdit').onclick = () => proved(() => potvrd(r), 'Rezervace je potvrzená.');
+  } else if (jeMimo(v.den)) {
+    // mimo běžné dny nejde odeslat jedním klepnutím: je potřeba popis
+    bar.innerHTML =
+      `<button type="button" class="b-send b-mimo" id="b-odeslat"${off}>! Požádat o schválení<small>${kde} · ${NAZEV_CASTI[v.cast]} · napíšete důvod</small></button>` +
+      `<button type="button" class="b-det" id="b-detaily"${off}>Detaily ⋯<small>zákazník, půlden</small></button>`;
+    $('b-odeslat').onclick = () => otevriDetaily(null);
+    $('b-detaily').onclick = () => otevriDetaily(null);
   } else {
     bar.innerHTML =
       `<button type="button" class="b-send" id="b-odeslat"${off}>Odeslat<small>${kde} · ${NAZEV_CASTI[v.cast]} · pro mě</small></button>` +
@@ -321,6 +372,8 @@ function kresliListu() {
 
 async function rychleOdeslat() {
   const v = stav.vyber;
+  if (jeMimo(v.den)) { otevriDetaily(null); return; }
+  if (mamDenJinde(v.den, v.misto)) { zprava(DEN_ZABRAN); return; }
   const ok = await proved(() => vytvor({ den: v.den, misto: v.misto, cast: v.cast, typ: 'zamestnanec', zakaznik: '' },
     { uid: stav.user.uid, jmeno: stav.profil.jmeno }, stav.admin),
   stav.admin ? 'Rezervace je uložená a potvrzená.' : 'Žádost odeslána, čeká na potvrzení.');
@@ -337,7 +390,7 @@ async function zrusRezervaci(r) {
 }
 
 // ---------------- Okno Detaily / Upravit ----------------
-const det = { rez: null, typ: 'zamestnanec', cast: 'cely_den', den: null, misto: null };
+const det = { rez: null, typ: 'zamestnanec', cast: 'cely_den', den: null, misto: null, mimo: false };
 
 function posledniZakaznici() {
   try { return JSON.parse(localStorage.getItem('posledniZakaznici') || '[]'); } catch { return []; }
@@ -351,10 +404,14 @@ function ulozZakaznika(jmeno) {
 function otevriDetaily(rez) {
   const v = stav.vyber;
   det.rez = rez; det.den = v.den; det.misto = v.misto;
+  // nová rezervace mimo běžné dny = mimořádná žádost s povinným popisem
+  det.mimo = !rez && jeMimo(v.den);
+  $('d-popis-box').hidden = !det.mimo;
+  $('d-popis').value = ''; $('d-popis').classList.remove('spatne');
   det.typ = rez ? rez.typ : 'zamestnanec';
   det.cast = rez ? rez.cast : v.cast;
-  $('d-nadpis').textContent = rez ? 'Upravit rezervaci' : 'Detaily rezervace';
-  $('d-ok').textContent = rez ? 'Uložit' : 'Odeslat';
+  $('d-nadpis').textContent = rez ? 'Upravit rezervaci' : (det.mimo ? 'Mimořádná žádost' : 'Detaily rezervace');
+  $('d-ok').textContent = rez ? 'Uložit' : (det.mimo ? 'Požádat' : 'Odeslat');
   $('d-kde').innerHTML = `<b>${v.misto}</b> · ${dockMista(v.misto).nazev} · <b>${zkratkaDne(v.den)} ${kratkeDatum(v.den)}</b>`;
   $('d-zakaznik').value = rez?.typ === 'zakaznik' ? rez.zakaznik : '';
   $('d-zakaznik').classList.remove('spatne');
@@ -363,8 +420,10 @@ function otevriDetaily(rez) {
   $('d-jmeno').value = rez ? rez.jmeno : stav.profil.jmeno;
   $('d-kdo').querySelector('[data-v="zamestnanec"]').textContent = rez && rez.uid !== stav.user.uid ? 'Zaměstnanec' : 'Pro mě';
   $('d-posledni').innerHTML = posledniZakaznici().map((z) => `<button type="button">${esc(z)}</button>`).join('');
-  $('d-pozn').textContent = rez ? 'Stav rezervace (čeká / potvrzeno) se úpravou nemění.'
-    : (stav.admin ? 'Zápis administrátora se rovnou uloží jako potvrzený.' : 'Rezervace počká na potvrzení administrátorem.');
+  $('d-pozn').textContent = rez ? 'Stav rezervace (čeká / potvrzeno) se úpravou nemění.' + (rez.popis ? ` Popis žádosti: ${rez.popis}` : '')
+    : (stav.admin ? 'Zápis administrátora se rovnou uloží jako potvrzený.'
+      : det.mimo ? `Mimo běžné dny rezervaci schvaluje administrátor. Využito ${otevrenychZvlastnich()} z ${MAX_ZVLASTNICH} mimořádných.`
+      : 'Rezervace počká na potvrzení administrátorem.');
   $('d-zablokovat').hidden = !(stav.admin && !rez && VYHRAZENA.includes(v.misto));
   nastavTyp(det.typ); nastavCast(det.cast);
   $('m-det').classList.add('on');
@@ -407,13 +466,17 @@ $('d-ok').addEventListener('click', async () => {
   const zakaznik = $('d-zakaznik').value.trim();
   if (det.typ === 'zakaznik' && !zakaznik) { $('d-zakaznik').classList.add('spatne'); $('d-zakaznik').focus(); return; }
   const jmeno = stav.admin ? ($('d-jmeno').value.trim() || stav.profil.jmeno) : undefined;
+  const popis = $('d-popis').value.trim();
+  if (det.mimo && !popis) { $('d-popis').classList.add('spatne'); $('d-popis').focus(); return; }
+  if (det.typ === 'zamestnanec' && mamDenJinde(det.den, det.misto)) { zprava(DEN_ZABRAN); return; }
   let ok;
   if (det.rez) {
-    ok = await proved(() => uprav(det.rez, { cast: det.cast, typ: det.typ, zakaznik, jmeno }), 'Rezervace je upravená.');
+    ok = await proved(() => uprav(det.rez, { cast: det.cast, typ: det.typ, zakaznik, jmeno }, stav.admin), 'Rezervace je upravená.');
   } else {
-    ok = await proved(() => vytvor({ den: det.den, misto: det.misto, cast: det.cast, typ: det.typ, zakaznik },
+    ok = await proved(() => vytvor({ den: det.den, misto: det.misto, cast: det.cast, typ: det.typ, zakaznik, popis: det.mimo ? popis : '' },
       { uid: stav.user.uid, jmeno: jmeno || stav.profil.jmeno }, stav.admin),
-    stav.admin ? 'Rezervace je uložená a potvrzená.' : 'Žádost odeslána, čeká na potvrzení.');
+    stav.admin ? 'Rezervace je uložená a potvrzená.'
+      : det.mimo ? 'Žádost odeslána, čeká na schválení administrátorem.' : 'Žádost odeslána, čeká na potvrzení.');
   }
   if (ok) {
     if (det.typ === 'zakaznik') ulozZakaznika(zakaznik);
@@ -478,7 +541,7 @@ function sledujCekajici() {
     // zákazníci přednostně, pak podle dne a místa
     stav.cekajici = seskup(mapa).sort((x, y) =>
       (x.typ === 'zakaznik' ? 0 : 1) - (y.typ === 'zakaznik' ? 0 : 1) || x.den.localeCompare(y.den) || x.misto - y.misto);
-    $('pocet').textContent = stav.cekajici.length || '';
+    $('pocet').textContent = stav.cekajici.length ? stav.cekajici.length + (stav.cekajici.some((r) => r.popis) ? '!' : '') : '';
     if (stav.pohled === 'sprava') kresliSpravu();
   }, (e) => zprava(textChyby(e)));
   stav.odhlasit.push(u);
@@ -493,8 +556,11 @@ function kresliSpravu() {
     const hlava = r.typ === 'zakaznik'
       ? `<div class="who"><span class="tag">ZÁKAZNÍK</span>${esc(r.zakaznik)}</div><div class="by">zadal(a) ${esc(r.jmeno)}</div>`
       : `<div class="who">${esc(r.jmeno)}</div>`;
-    return `<div class="req ${r.typ === 'zakaznik' ? 'cust' : ''}" data-id="${esc(r.id)}">${hlava}
-      <div class="what">${kde}${prosle}</div>
+    // mimořádná žádost (mimo běžné dny): vykřičník a popis od žadatele
+    const vyk = r.popis ? '<span class="tag vykr">! MIMOŘÁDNÁ</span>' : '';
+    const popis = r.popis ? `<div class="popis"><b>Popis:</b> ${esc(r.popis)}</div>` : '';
+    return `<div class="req ${r.typ === 'zakaznik' ? 'cust' : ''}${r.popis ? ' special' : ''}" data-id="${esc(r.id)}">${vyk}${hlava}
+      <div class="what">${kde}${prosle}</div>${popis}
       <div class="btns"><button type="button" class="y" data-a="ok">Potvrdit</button><button type="button" data-a="upr">Upravit</button><button type="button" class="d" data-a="del">Smazat</button></div></div>`;
   };
   let h = '';
@@ -513,7 +579,7 @@ $('cekajici').addEventListener('click', async (ev) => {
   if (b.dataset.a === 'del') await zrusRezervaci(r);
   if (b.dataset.a === 'upr') {
     // Úprava potřebuje znát obsazenost daného dne: načte se do stavu hlavní obrazovky.
-    stav.adminStart = r.den; prepniPohled('dny');
+    stav.zacatek = r.den; prepniPohled('dny');
     stav.vyber = { den: r.den, misto: r.misto, rez: r };
     kresliDny(); kresliListu();
     setTimeout(() => otevriDetaily(r), 300);
@@ -535,7 +601,7 @@ setInterval(() => {
   const d = dnesPraha();
   if (d !== stav.dnes) {
     stav.dnes = d;
-    if (stav.profil && stav.pohled === 'dny' && !stav.adminStart) nastavDny();
+    if (stav.profil && stav.pohled === 'dny' && !stav.zacatek) nastavDny();
   }
 }, 60000);
 

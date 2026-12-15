@@ -42,12 +42,15 @@ for (const u of UCTY) {
 await zapis('nastaveni/mista', {}); // prázdné = u stání se zobrazí „Vyhrazeno“
 
 const [d0, d1, d2] = oknoUzivatele(dnesPraha());
-const rez = (den, misto, pul, cast, kdo, stav, typ = 'zamestnanec', zakaznik = '') =>
-  zapis(`rezervace/${den}_${misto}_${pul}`, { den, misto, pul, cast, uid: uid[kdo], jmeno: kdo, stav, vytvoreno: new Date(), typ, zakaznik });
+// Rezervace „pro mě“ má jako v aplikaci i značku jedno/{den}_{uid} (jedna rezervace na den).
+const rez = async (den, misto, pul, cast, kdo, stav, typ = 'zamestnanec', zakaznik = '') => {
+  await zapis(`rezervace/${den}_${misto}_${pul}`, { den, misto, pul, cast, uid: uid[kdo], jmeno: kdo, stav, vytvoreno: new Date(), typ, zakaznik });
+  if (typ === 'zamestnanec') await zapis(`jedno/${den}_${uid[kdo]}`, { den, uid: uid[kdo], misto });
+};
 
 await rez(d0, 255, 'dopoledne', 'cely_den', 'Svoboda', 'potvrzeno');
 await rez(d0, 255, 'odpoledne', 'cely_den', 'Svoboda', 'potvrzeno');
-await rez(d0, 256, 'dopoledne', 'dopoledne', 'Svoboda', 'ceka');
+await rez(d1, 256, 'dopoledne', 'dopoledne', 'Svoboda', 'ceka');
 await rez(d1, 378, 'dopoledne', 'cely_den', 'Svoboda', 'ceka', 'zakaznik', 'ACME s.r.o.');
 await rez(d1, 378, 'odpoledne', 'cely_den', 'Svoboda', 'ceka', 'zakaznik', 'ACME s.r.o.');
 await rez(d2, 381, 'odpoledne', 'odpoledne', 'Novák', 'potvrzeno');

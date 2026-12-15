@@ -58,6 +58,7 @@
       <button type="button" class="odkaz" id="a-dnes">Zpět na dnešek</button>
       <button type="button" class="btn" id="a-vpred" aria-label="Další dny">›</button>
     </div>
+    <div class="hint info" id="d-info" hidden></div>
     <div class="g" id="mrizka" role="grid" aria-label="Rezervace na 3 dny"></div>
     <div class="legend" aria-hidden="true">
       <span><i class="sw f"></i>Volné</span><span><i class="sw s"></i>Vybráno</span><span><i class="sw m"></i>Moje</span>
@@ -113,6 +114,10 @@
           <input id="d-zakaznik" autocomplete="off" maxlength="80" placeholder="např. ACME s.r.o., p. Svoboda">
         </label>
         <div class="chips" id="d-posledni"></div>
+      </div>
+      <div id="d-popis-box" hidden>
+        <label class="lbl" for="d-popis">Důvod / popis žádosti *</label>
+        <textarea id="d-popis" rows="2" maxlength="200" placeholder="např. návštěva zákazníka, služební cesta…"></textarea>
       </div>
       <div class="lbl">Část dne</div>
       <div class="seg" id="d-cast">

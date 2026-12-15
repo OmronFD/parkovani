@@ -1,7 +1,7 @@
 // Service worker: umožní instalaci na plochu a spuštění aplikace i bez sítě.
 // Data rezervací sem nepatří – ta drží offline mezipaměť Firestore.
 // Při změně souborů aplikace zvyšte VERZE, aby si telefony stáhly novou verzi.
-const VERZE = 'parkovani-v2';
+const VERZE = 'parkovani-v4';
 const FB = 'https://www.gstatic.com/firebasejs/13.5.1/';
 
 const SOUBORY = [

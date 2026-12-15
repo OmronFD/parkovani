@@ -16,8 +16,9 @@ for (const k of SVATKY) {
   poRocich.get(rok).push(cislo);
 }
 
+// Za svátky roku přijde jako poslední prvek 1. leden příštího roku (okno přes přelom roku).
 const radky = [...poRocich].map(([rok, dny], i) =>
-  `${i === 0 ? '        return' : '           :'} rok == ${rok} ? [${dny.join(', ')}]`);
+  `${i === 0 ? '        return' : '           :'} rok == ${rok} ? [${[...dny, Date.UTC(rok + 1, 0, 1) / 86400000].join(', ')}]`);
 
 console.log(`    function svatkyRoku(rok) {
 ${radky.join('\n')}

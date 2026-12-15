@@ -9,6 +9,12 @@ data a přihlášení zajišťuje Firebase (plán Spark zdarma). Celé rozhraní
   **Detaily** = zákazník, dopoledne / odpoledne. Vlastní rezervace: **Zrušit** / **Upravit**.
 - **Okno pro uživatele:** první 3 pracovní dny od dneška (bez víkendů a státních svátků ČR),
   počítáno v časovém pásmu Europe/Prague. Administrátor může zapisovat na jakýkoli den.
+- **Mimořádné rezervace:** dál než běžné okno (pracovní dny až 90 dní dopředu) může uživatel žádat
+  s povinným **popisem**; schvaluje je administrátor (ve Správě mají **!** a popis). Nejvýš **3 současně
+  otevřené** na uživatele (počítají se i zákazníci, proběhlé ne). Dny za oknem se na hlavní obrazovce
+  listují šipkou ›.
+- **Jedna rezervace „pro mě“ na den:** na jeden den si uživatel nevezme dvě místa pro sebe;
+  zákazníků může mít víc.
 - **Stavy:** uživatel zapisuje jako „čeká“, administrátor rovnou „potvrzeno“.
   Úprava vlastní rezervace stav nemění.
 
@@ -37,6 +43,12 @@ Aplikace nemá build krok: na GitHub Pages se nahrávají soubory tak, jak jsou.
   `stav` (`ceka` | `potvrzeno`), `vytvoreno`, `typ` (`zamestnanec` | `zakaznik`), `zakaznik`.
   Celý den = dva dokumenty s `cast = 'cely_den'`. Pevné ID dokumentu zaručí, že stejnou půlku
   nejde obsadit dvakrát ani při souběžném zápisu.
+- `jedno/{den}_{uid}` – značka „uživatel má na tento den rezervaci pro sebe“ (číslo místa). Zajišťuje, že
+  si běžný uživatel nezarezervuje na jeden den dvě místa pro sebe (ani při souběhu); rezervací pro zákazníky
+  může mít víc a administrátoři omezení nemají. Značku zapisuje a maže aplikace spolu s rezervací.
+- `zvlastni/{uid}_{1|2|3}` – tři „přihrádky“ mimořádných rezervací uživatele (den a místo). Pevné ID zaručí
+  nejvýš 3 současně otevřené; přihrádku lze přepsat, až když její den uplynul nebo rezervace zmizela.
+  Mimořádná rezervace má v `rezervace` navíc `popis` a `slot` (číslo přihrádky).
 - `odblokovano/{den}_{misto}` – uvolněné stání manažera na daný den (zapisuje administrátor).
 - `nastaveni/mista` – volitelně popisky vyhrazených stání, např. `vyhrazena: { "258": "<příjmení>", "259": "<příjmení>" }`.
 
@@ -88,6 +100,24 @@ Při doplnění upravte `js/svatky.js`, funkci pro pravidla vygenerujte příkaz
 `node nastroje/svatky-pravidla.mjs`, vložte ji do `firestore.rules` místo staré, spusťte testy
 a pravidla znovu publikujte.
 
+## Kvóty Firebase (plán Spark) a velikost dat
+
+Bezplatná kvóta Cloud Firestore podle oficiální dokumentace (firebase.google.com/docs/firestore/quotas):
+1 GiB dat, 50 000 čtení, 20 000 zápisů a 20 000 mazání denně, 10 GiB přenosu měsíčně. Odhad pro ~18 lidí
+(údaje v dokumentaci jsou přesné, počty použití jsou odhad; skutečnost sledujte ve Firebase konzoli v záložce
+**Usage**):
+
+| Položka | Odhad | Limit |
+|---|---|---|
+| Data za rok (každý pracovní den plně obsazeno, 20 dokumentů × ~3 KB + značky) | ~20 MB | 1 GiB |
+| Čtení za den (každý ~10× otevře aplikaci, občas týden a listování; vč. čtení pravidel) | 6 000 – 20 000 | 50 000 |
+| Zápisy za den (rezervace + značky + potvrzení) | do ~300 | 20 000 |
+| Přenos za měsíc | < 1 GiB | 10 GiB |
+
+Dokumenty se po proběhlém dni nemažou, ale i při plném obsazení to je desítky let. Čtení zvyšují hlavně
+administrátoři: odběr „čeká na potvrzení“ čte **všechny** nepotvrzené rezervace i staré, proto proběhlé
+nepotvrzené rezervace ve Správě mažte. Žádný dotaz nepotřebuje složený index.
+
 ## Testy pravidel (Firebase Emulator)
 
 Potřeba: Node.js 16+ a Java JDK 11+ (požadavky emulátoru podle dokumentace Firebase).
@@ -99,7 +129,7 @@ npm test
 
 `npm test` spustí emulátor Firestore (`firebase emulators:exec`) a testy v `tests/`.
 Testují mimo jiné: zápis do volného místa, odmítnutí obsazeného místa (i souběžného zápisu stejné půlky),
-zápis mimo časové okno, mazání cizí rezervace, potvrzení administrátorem, víkendy a svátky,
+zápis mimo časové okno, mimořádné rezervace (popis, max. 3, dohled 90 dní), jedna rezervace „pro mě“ na den, mazání cizí rezervace, potvrzení administrátorem, víkendy a svátky,
 nemožnost změnit roli, zákazníka, celý den a stání manažerů.
 
 ## Bezpečnost

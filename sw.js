@@ -1,7 +1,7 @@
 // Service worker: umožní instalaci na plochu a spuštění aplikace i bez sítě.
 // Data rezervací sem nepatří – ta drží offline mezipaměť Firestore.
 // Při změně souborů aplikace zvyšte VERZE, aby si telefony stáhly novou verzi.
-const VERZE = 'parkovani-v7';
+const VERZE = 'parkovani-v8';
 const FB = 'https://www.gstatic.com/firebasejs/13.5.1/';
 
 const SOUBORY = [
@@ -13,7 +13,7 @@ const SOUBORY = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERZE).then((c) => c.addAll(SOUBORY)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERZE).then((c) => Promise.all(SOUBORY.map((u) => c.add(new Request(u, { cache: 'reload' }))))).then(() => self.skipWaiting()));
 });
 
 // Smazání starých verzí mezipaměti.
@@ -39,7 +39,8 @@ self.addEventListener('fetch', (e) => {
   }
   // Soubory aplikace: nejdřív síť (aby se projevila nová verze), bez sítě mezipaměť.
   e.respondWith(
-    fetch(req)
+    // cache: 'no-cache' = vždy ověřit na serveru; GitHub Pages jinak dovolí prohlížeči držet starý soubor až 10 minut
+    fetch(req.url, { cache: 'no-cache' })
       .then((res) => {
         if (res.ok) { const kopie = res.clone(); caches.open(VERZE).then((c) => c.put(req, kopie)); }
         return res;
